@@ -1,0 +1,18 @@
+{
+  "name": "echolearn-backend",
+  "version": "1.0.0",
+  "description": "EchoLearn Backend - Google Cloud Function",
+  "main": "index.js",
+  "scripts": {
+    "start": "functions-framework --target=explainHandler --port=8080"
+  },
+  "dependencies": {
+    "@google-cloud/vertexai": "^1.0.0",
+    "axios": "^1.6.0"
+  },
+  "devDependencies": {
+    "@google-cloud/functions-framework": "^3.3.0"
+  }
+}
+
+

@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EchoLearn – AI Voice Learning</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="theme-toggle">
+    <label class="switch">
+        <input type="checkbox" id="darkToggle">
+        <span class="slider"></span>
+    </label>
+    <span>Dark Mode</span>
+</div>
+
+<div class="container">
+
+    <h1>🎧 EchoLearn</h1>
+    <p class="subtitle">AI-Powered Voice Learning & Explanation</p>
+
+    <!-- API Configuration -->
+    <div class="api-config">
+        <h3>API Configuration</h3>
+        <label for="vertexProjectId">Vertex AI Project ID:</label>
+        <input type="text" id="vertexProjectId" placeholder="Enter your Vertex AI project ID">
+        
+        <label for="vertexApiKey" style="margin-top: 15px;">Vertex AI API Key (optional):</label>
+        <input type="text" id="vertexApiKey" placeholder="Enter your Vertex AI API key (if needed)">
+        
+        <label for="vertexLocation" style="margin-top: 15px;">Vertex AI Location:</label>
+        <input type="text" id="vertexLocation" placeholder="us-central1" value="us-central1">
+        
+        <label for="elevenLabsApiKey" style="margin-top: 15px;">Eleven Labs API Key:</label>
+        <input type="text" id="elevenLabsApiKey" placeholder="Enter your Eleven Labs API key">
+        
+        <label for="elevenLabsVoiceId" style="margin-top: 15px;">Eleven Labs Voice ID (optional):</label>
+        <input type="text" id="elevenLabsVoiceId" placeholder="Default voice will be used if empty">
+    </div>
+
+    <!-- MODE -->
+    <div class="mode-section">
+        <h3>Explanation Mode</h3>
+        <div class="mode-selector">
+            <button class="mode-btn active" data-mode="story">📖 Story</button>
+            <button class="mode-btn" data-mode="conversation">💬 Conversation</button>
+        </div>
+        <div id="modePreview" class="mode-preview">
+            You're in <strong>Story Mode</strong> — explanations will be narrative and engaging.
+        </div>
+    </div>
+
+    <!-- INPUT -->
+    <div class="input-section">
+        <div class="input-tabs">
+            <button class="tab-button" data-tab="pdf">PDF File</button>
+            <button class="tab-button" data-tab="topic">Topic</button>
+            <button class="tab-button" data-tab="website">Website</button>
+        </div>
+
+        <div id="pdf-tab" class="tab-content">
+            <label>Upload PDF File:</label>
+            <input type="file" id="pdfFile" accept=".pdf">
+        </div>
+
+        <div id="topic-tab" class="tab-content">
+            <label>Enter Topic:</label>
+            <textarea id="topicInput" placeholder="e.g., Explain quantum computing, artificial intelligence, etc."></textarea>
+        </div>
+
+        <div id="website-tab" class="tab-content">
+            <label>Website URL:</label>
+            <input type="text" id="websiteUrl" placeholder="https://example.com">
+        </div>
+    </div>
+
+    <button id="startButton">Start Explanation</button>
+    <button id="stopButton" style="display: none; margin-top: 10px;">Stop Audio</button>
+
+    <div id="loader" class="loader hidden"></div>
+    <div id="statusMessage" class="status hidden"></div>
+
+    <div id="audioContainer" style="display: none; margin-top: 20px;">
+        <audio id="audioPlayer" controls style="width: 100%; border-radius: 10px;"></audio>
+    </div>
+
+    <div id="explanationContainer" style="display: none; margin-top: 20px; padding: 20px; background: #f9f9f9; border-radius: 10px;">
+        <h3>Explanation:</h3>
+        <div id="explanationText"></div>
+    </div>
+
+    <div id="conversationSection" class="conversation-section hidden">
+        <div class="conversation-history" id="conversationHistory"></div>
+        <div class="follow-up-input">
+            <input type="text" id="followUpInput" placeholder="Ask a follow-up question..." style="flex: 1; margin-right: 10px;">
+            <button id="sendFollowUpBtn" style="width: auto; margin-top: 0;">Send</button>
+        </div>
+    </div>
+
+</div>
+
+<!-- PDF.js library for PDF parsing -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+<script type="module">
+    // Set PDF.js worker
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    
+    // Global variables
+    let currentMode = 'story';
+    let currentAudio = null;
+    let conversationContext = [];
+    const BACKEND_URL = 'http://localhost:8080';
+
+    /* -------------------------
+       DARK MODE
+    -------------------------- */
+    const toggle = document.getElementById('darkToggle');
+
+    if (localStorage.getItem('theme') === 'dark') {
+        document.body.classList.add('dark');
+        toggle.checked = true;
+    }
+
+    toggle.addEventListener('change', () => {
+        document.body.classList.toggle('dark');
+        localStorage.setItem('theme', toggle.checked ? 'dark' : 'light');
+    });
+
+    /* -------------------------
+       HOVER-BASED TABS
+    -------------------------- */
+    function setupHoverTabs() {
+        const tabButtons = document.querySelectorAll('.tab-button');
+        const tabContents = document.querySelectorAll('.tab-content');
+        const inputSection = document.querySelector('.input-section');
+        
+        tabButtons.forEach(button => {
+            const tabName = button.getAttribute('data-tab');
+            const tabContent = document.getElementById(tabName + '-tab');
+            
+            button.addEventListener('mouseenter', () => {
+                tabContents.forEach(content => {
+                    content.classList.remove('show');
+                });
+                if (tabContent) {
+                    tabContent.classList.add('show');
+                }
+            });
+            
+            if (tabContent) {
+                tabContent.addEventListener('mouseenter', () => {
+                    tabContent.classList.add('show');
+                });
+                
+                tabContent.addEventListener('mouseleave', () => {
+                    tabContent.classList.remove('show');
+                });
+            }
+        });
+        
+        inputSection.addEventListener('mouseleave', () => {
+            tabContents.forEach(content => {
+                content.classList.remove('show');
+            });
+        });
+    }
+
+    /* -------------------------
+       MODES
+    -------------------------- */
+    const modeButtons = document.querySelectorAll('.mode-btn');
+    const modePreview = document.getElementById('modePreview');
+    const conversationSection = document.getElementById('conversationSection');
+
+    modeButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            modeButtons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+
+            currentMode = btn.dataset.mode;
+            modePreview.innerHTML =
+                currentMode === 'story'
+                    ? "You're in <strong>Story Mode</strong> — explanations will be narrative and engaging."
+                    : "You're in <strong>Conversation Mode</strong> — explanations will feel interactive.";
+
+            if (currentMode === 'conversation') {
+                conversationSection.classList.remove('hidden');
+            } else {
+                conversationSection.classList.add('hidden');
+            }
+        });
+    });
+
+    /* -------------------------
+       PDF TEXT EXTRACTION
+    -------------------------- */
+    async function extractPDFText(file) {
+        try {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            let fullText = '';
+
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const textContent = await page.getTextContent();
+                const pageText = textContent.items.map(item => item.str).join(' ');
+                fullText += pageText + '\n';
+            }
+
+            return fullText;
+        } catch (error) {
+            throw new Error('Failed to extract text from PDF: ' + error.message);
+        }
+    }
+
+    /* -------------------------
+       WEBSITE CONTENT EXTRACTION
+    -------------------------- */
+    async function extractWebsiteContent(url) {
+        try {
+            const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`;
+            const response = await fetch(proxyUrl);
+            const data = await response.json();
+            
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(data.contents, 'text/html');
+            
+            const scripts = doc.querySelectorAll('script, style');
+            scripts.forEach(el => el.remove());
+            
+            const bodyText = doc.body.innerText || doc.body.textContent || '';
+            return bodyText.substring(0, 10000);
+        } catch (error) {
+            throw new Error('Failed to extract website content: ' + error.message);
+        }
+    }
+
+    /* -------------------------
+       CALL BACKEND API
+    -------------------------- */
+    async function callBackend(text, mode, voiceId) {
+        const apiKeys = {
+            vertexProjectId: document.getElementById('vertexProjectId').value,
+            vertexApiKey: document.getElementById('vertexApiKey').value || undefined,
+            vertexLocation: document.getElementById('vertexLocation').value || 'us-central1',
+            elevenLabsApiKey: document.getElementById('elevenLabsApiKey').value,
+            elevenLabsVoiceId: document.getElementById('elevenLabsVoiceId').value || undefined
+        };
+
+        const response = await fetch(`${BACKEND_URL}/explainHandler`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                text: text,
+                mode: mode,
+                voiceId: voiceId,
+                apiKeys: apiKeys
+            })
+        });
+
+        if (!response.ok) {
+            const errorData = await response.json();
+            throw new Error(errorData.error || 'Failed to get explanation');
+        }
+
+        return await response.json();
+    }
+
+    /* -------------------------
+       START EXPLANATION
+    -------------------------- */
+    async function startExplanation() {
+        const startButton = document.getElementById('startButton');
+        const stopButton = document.getElementById('stopButton');
+        
+        startButton.disabled = true;
+        stopButton.style.display = 'block';
+        document.getElementById('loader').classList.remove('hidden');
+        showStatus('Processing your request...', 'info');
+
+        try {
+            let content = '';
+            const pdfFile = document.getElementById('pdfFile');
+            const topicInput = document.getElementById('topicInput');
+            const websiteUrl = document.getElementById('websiteUrl');
+            
+            if (pdfFile.files[0]) {
+                showStatus('Extracting text from PDF...', 'info');
+                content = await extractPDFText(pdfFile.files[0]);
+            } else if (topicInput.value.trim()) {
+                content = topicInput.value.trim();
+            } else if (websiteUrl.value.trim()) {
+                showStatus('Extracting content from website...', 'info');
+                content = await extractWebsiteContent(websiteUrl.value.trim());
+            } else {
+                throw new Error('Please hover over a tab and provide input (PDF file, topic, or website URL)');
+            }
+
+            showStatus('Generating explanation with Vertex AI...', 'info');
+
+            const voiceId = document.getElementById('elevenLabsVoiceId').value || null;
+            const result = await callBackend(content, currentMode, voiceId);
+
+            // Display explanation
+            const explanationText = document.getElementById('explanationText');
+            const explanationContainer = document.getElementById('explanationContainer');
+            explanationText.textContent = result.explanation;
+            explanationContainer.style.display = 'block';
+
+            if (currentMode === 'conversation') {
+                conversationContext = [
+                    { role: 'user', content: content },
+                    { role: 'assistant', content: result.explanation }
+                ];
+                addMessageToConversation('assistant', result.explanation);
+            }
+
+            showStatus('Playing audio...', 'success');
+
+            // Convert base64 to audio
+            const audioBlob = new Blob([
+                Uint8Array.from(atob(result.audioBase64), c => c.charCodeAt(0))
+            ], { type: 'audio/mpeg' });
+            
+            const audioUrl = URL.createObjectURL(audioBlob);
+            const audioPlayer = document.getElementById('audioPlayer');
+            const audioContainer = document.getElementById('audioContainer');
+            
+            audioPlayer.src = audioUrl;
+            audioContainer.style.display = 'block';
+            currentAudio = audioPlayer;
+
+            audioPlayer.play().catch(err => {
+                console.error('Error playing audio:', err);
+                showStatus('Error playing audio. Please check your browser settings.', 'error');
+            });
+
+            document.getElementById('loader').classList.add('hidden');
+
+        } catch (error) {
+            showStatus('Error: ' + error.message, 'error');
+            console.error('Error:', error);
+            document.getElementById('loader').classList.add('hidden');
+        } finally {
+            startButton.disabled = false;
+        }
+    }
+
+    function stopAudio() {
+        if (currentAudio) {
+            currentAudio.pause();
+            currentAudio.currentTime = 0;
+        }
+        document.getElementById('stopButton').style.display = 'none';
+    }
+
+    function addMessageToConversation(role, content) {
+        const history = document.getElementById('conversationHistory');
+        const messageDiv = document.createElement('div');
+        messageDiv.className = `message ${role}`;
+        messageDiv.textContent = content;
+        history.appendChild(messageDiv);
+        history.scrollTop = history.scrollHeight;
+    }
+
+    async function sendFollowUp() {
+        const input = document.getElementById('followUpInput');
+        const question = input.value.trim();
+        
+        if (!question) return;
+
+        addMessageToConversation('user', question);
+        input.value = '';
+
+        try {
+            showStatus('Generating response...', 'info');
+
+            const voiceId = document.getElementById('elevenLabsVoiceId').value || null;
+            const result = await callBackend(question, 'conversation', voiceId);
+
+            conversationContext.push(
+                { role: 'user', content: question },
+                { role: 'assistant', content: result.explanation }
+            );
+
+            addMessageToConversation('assistant', result.explanation);
+
+            showStatus('Playing response...', 'success');
+
+            // Convert base64 to audio
+            const audioBlob = new Blob([
+                Uint8Array.from(atob(result.audioBase64), c => c.charCodeAt(0))
+            ], { type: 'audio/mpeg' });
+            
+            const audioUrl = URL.createObjectURL(audioBlob);
+            const audioPlayer = document.getElementById('audioPlayer');
+            audioPlayer.src = audioUrl;
+            audioPlayer.play().catch(err => {
+                console.error('Error playing audio:', err);
+            });
+
+        } catch (error) {
+            showStatus('Error: ' + error.message, 'error');
+            console.error('Error:', error);
+        }
+    }
+
+    function showStatus(msg, type) {
+        const el = document.getElementById('statusMessage');
+        el.textContent = msg;
+        el.className = 'status ' + type;
+        el.classList.remove('hidden');
+    }
+
+    // Event listeners
+    document.getElementById('startButton').addEventListener('click', startExplanation);
+    document.getElementById('stopButton').addEventListener('click', stopAudio);
+    document.getElementById('sendFollowUpBtn').addEventListener('click', sendFollowUp);
+    document.getElementById('followUpInput').addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') {
+            sendFollowUp();
+        }
+    });
+
+    // Initialize
+    setupHoverTabs();
+</script>
+
+</body>
+</html>
